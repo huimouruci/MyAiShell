@@ -1,0 +1,23 @@
+# MyAIShell 可复现构建依赖（版本与当前隔离环境一致，2026-11-26）
+# 安装：.venv\Scripts\python.exe -m pip install -r requirements.txt
+# 运行时依赖
+bcrypt==5.0.0
+cffi==2.1.1
+cryptography==50.0.2
+paramiko==3.5.1
+pycparser==3.12
+PyNaCl==1.6.2
+PySide6_Essentials==6.12.0
+pyte==0.8.2
+shiboken6==6.12.0
+wcwidth==0.9.4
+
+# 打包工具（仅构建环境需要）
+altgraph==0.17.5
+packaging==26.3
+pefile==2024.8.26
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.9
+pywin32-ctypes==0.2.3
+
+# 可选审计工具：pip-audit、cyclonedx-py（不参与程序打包）

@@ -1,0 +1,30 @@
+# UTF-8
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 0, 0, 0),
+    prodvers=(1, 0, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+        StringTable(
+          '080404b0',
+          [StringStruct('CompanyName', '张静思'),
+           StringStruct('FileDescription', 'MyAIShell 服务器与网络管理系统'),
+           StringStruct('FileVersion', '1.0.0.0'),
+           StringStruct('InternalName', 'MyAIShell'),
+           StringStruct('LegalCopyright', 'Copyright (C) 2026 张静思'),
+           StringStruct('Comments', 'Developer: 张静思 JasonVibe@163.com'),
+           StringStruct('OriginalFilename', 'MyAIShell.exe'),
+           StringStruct('ProductName', 'MyAIShell'),
+           StringStruct('ProductVersion', '1.0.0.0')])
+      ]),
+    VarFileInfo([VarStruct('Translation', [2052, 1200])])
+  ]
+)

@@ -1,0 +1,31 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:7a1c0f6e-8e0f-4c2d-9a5b-202611260001",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-11-26T00:00:00Z",
+    "component": {
+      "type": "application",
+      "name": "MyAIShell",
+      "version": "1.0.0"
+    },
+    "tools": [
+      { "vendor": "WorkBuddy", "name": "manual inventory from pip list" }
+    ]
+  },
+  "components": [
+    { "type": "library", "name": "bcrypt", "version": "5.0.0", "purl": "pkg:pypi/bcrypt@5.0.0" },
+    { "type": "library", "name": "cffi", "version": "2.1.1", "purl": "pkg:pypi/cffi@2.1.1" },
+    { "type": "library", "name": "cryptography", "version": "50.0.2", "purl": "pkg:pypi/cryptography@50.0.2" },
+    { "type": "library", "name": "paramiko", "version": "3.5.1", "purl": "pkg:pypi/paramiko@3.5.1" },
+    { "type": "library", "name": "pycparser", "version": "3.12", "purl": "pkg:pypi/pycparser@3.12" },
+    { "type": "library", "name": "PyNaCl", "version": "1.6.2", "purl": "pkg:pypi/pynacl@1.6.2" },
+    { "type": "library", "name": "PySide6_Essentials", "version": "6.12.0", "purl": "pkg:pypi/pyside6-essentials@6.12.0" },
+    { "type": "library", "name": "pyte", "version": "0.8.2", "purl": "pkg:pypi/pyte@0.8.2" },
+    { "type": "library", "name": "shiboken6", "version": "6.12.0", "purl": "pkg:pypi/shiboken6@6.12.0" },
+    { "type": "library", "name": "wcwidth", "version": "0.9.4", "purl": "pkg:pypi/wcwidth@0.9.4" },
+    { "type": "library", "name": "pyinstaller", "version": "6.22.3", "purl": "pkg:pypi/pyinstaller@6.22.3", "scope": "excluded" },
+    { "type": "library", "name": "pyinstaller-hooks-contrib", "version": "2026.9", "purl": "pkg:pypi/pyinstaller-hooks-contrib@2026.9", "scope": "excluded" }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "version": 3,
+  "ai": {
+    "id": "8adb6f6459de",
+    "name": "千问（默认）",
+    "base_url": "http://10.0.50.130:8130/v1",
+    "api_key": "",
+    "model": "qwen3.8-27b",
+    "max_rounds": 6,
+    "timeout": 120,
+    "auto_readonly": true
+  },
+  "groups": [
+    "演示分组"
+  ],
+  "servers": [
+    {
+      "id": "demo-shot",
+      "name": "演示服务器",
+      "system": "",
+      "group": "演示分组",
+      "host": "10.0.0.10",
+      "port": 22,
+      "username": "root",
+      "password": "",
+      "remember": true,
+      "note": "截图用的演示数据，不落盘",
+      "legacy_sha1": false,
+      "key_path": "",
+      "key_passphrase": ""
+    }
+  ],
+  "ai_profiles": [
+    {
+      "id": "8adb6f6459de",
+      "name": "千问（默认）",
+      "base_url": "http://10.0.50.130:8130/v1",
+      "api_key": "",
+      "model": "qwen3.8-27b",
+      "max_rounds": 6,
+      "timeout": 120,
+      "auto_readonly": true
+    }
+  ],
+  "ai_active": "8adb6f6459de",
+  "ui": {
+    "theme": "dark"
+  },
+  "hosts": {
+    "10.0.50.31": {
+      "system": "windows",
+      "port": 3389,
+      "rdp_port": 3389,
+      "ssh_absent_port": 0,
+      "ssh_absent_at": 0.0
+    }
+  },
+  "recent_servers": [],
+  "quick_commands": [],
+  "showDonate": 0
+}
