@@ -31,7 +31,7 @@ print("[1] 退出码翻译成人话")
 CASES = {
     0: ("成功", ""),
     1: ("命令执行失败", "grep"),
-    2: ("用法或参数有误", "usage"),
+    2: ("命令未成功", "输出"),
     126: ("没有执行权限", "chmod +x"),
     127: ("找不到这个命令", "拼写"),
     130: ("命令被中途终止", "Ctrl-C"),
@@ -111,6 +111,18 @@ check("超时(-1)不在终端重复报码", "退出码" not in page.out.toPlainT
 page.out.clear()
 page._after_exec((127, "", "/root"))
 check("找不到命令时说明具体原因", "找不到这个命令" in page.out.toPlainText(), page.out.toPlainText()[-200:])
+
+# 客户端已给出明确回执时，不再叠加退出码推测（否则 ls 找不到文件会被误读成命令写错）
+page.out.clear()
+page._after_exec((2, "ls: cannot access '/xxdata/a.txt': No such file or directory", "/root"))
+text = page.out.toPlainText()
+check("有明确输出时不叠加「命令未成功」推测", "命令未成功" not in text, text[-200:])
+check("有明确输出时不叠加「看输出/常见原因」推测", "└" not in text, text[-200:])
+
+page.out.clear()
+page._after_exec((1, "Permission denied", "/root"))
+text = page.out.toPlainText()
+check("退出码 1 有输出时同样不叠加推测", "命令执行失败" not in text and "└" not in text, text[-200:])
 
 print()
 if FAILS:

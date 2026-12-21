@@ -1947,11 +1947,16 @@ class SessionPage(QWidget):
             if tail.startswith("[") and ("中断" in tail or "超时" in tail):
                 self.append_line(tail, WARN)
         if code not in (0, -1):
-            # 界面只给白话结论（如「命令被中途终止」），带数字的退出码只写进日志。
-            self.append_line(f"[{exit_brief(code)}]", WARN)
-            why = exit_hint(code)
-            if why:
-                self.append_line(f"　└ {why}", MUTED)
+            # 客户端已经给出明确回执（有输出）时，输出本身就是最权威的说明，
+            # 不再用退出码去猜「用法或参数有误」之类原因——否则像 ls 找不到文件
+            # 这种会被误读成用户命令写错了。带数字的退出码仍写进日志供排查。
+            # 只有一行输出都没有时，退出码才是唯一线索，才给白话结论 + 常见原因。
+            has_receipt = bool(out and out.strip())
+            if not has_receipt:
+                self.append_line(f"[{exit_brief(code)}]", WARN)
+                why = exit_hint(code)
+                if why:
+                    self.append_line(f"　└ {why}", MUTED)
         self.append_html("<br/>")
         self._update_prompt()
 

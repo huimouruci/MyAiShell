@@ -85,7 +85,7 @@ def test_chat_lines() -> None:
     try:
         page._chat_line("user", "跳到 /xxdata")
         page._chat_line("cmd", "ls -ld /xxdata")
-        page._chat_line("result", "退出码 2 · 用法或参数有误")
+        page._chat_line("result", "退出码 2 · 命令未成功")
         page._chat_line("warn", "常见原因：参数写错")
         page._chat_line("result", result_line(0))
         lines = [x for x in page.chat.toPlainText().splitlines() if x.strip()]
