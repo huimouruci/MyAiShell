@@ -1758,7 +1758,14 @@ class SSHSession:
                 if nl >= emitted:
                     safe = nl + 1
                 else:
+                    # 没有换行时保留末尾 128 字节，避免把半行 ANSI 序列吐出去。
+                    # 但 pip/rich/uv 的长下载进度帧是「\r\x1b[2K内容」且**没有帧尾\n**，
+                    # 一帧约 100 字节：固定扣 128 字节会把整帧扣住，下载刚开始或网速慢时
+                    # 界面上完全看不到进度条和速率。若尾段出现 \r，至少吐到最后一个 \r，
+                    # 让已完成的一帧马上进入进度状态机（_ansi_safe_cut 仍防切断 ANSI）。
                     safe = max(emitted, len(buf) - 128)
+                    if buf.rfind("\r", emitted) >= emitted:
+                        safe = len(buf)
                 # 再退到 ANSI 序列边界：ll 的 \\x1b[01;34m（蓝色目录）等 SGR
                 # 若在半行兜底时被切断，前半片 ESC 被剥、后半片变成可见乱码，
                 # AnsiRenderer 也就无法给目录上色（显示为白色）。
