@@ -89,6 +89,23 @@ def _newline(state: ProgressState) -> None:
     state.overwrite = False
 
 
+def _move_down(state: ProgressState) -> None:
+    """``\\n`` 的终端语义：光标下移一行；已在末行时才滚动出新行。
+
+    tqdm 多进度条（modelscope / huggingface 的 ``snapshot_download``，
+    ``max_workers=8``）每帧按 ``\\r条形A\\n\\r条形B\\x1b[A\\n...`` 在固定的
+    几行里来回重绘。旧实现把每个 ``\\n`` 都当"永久新起一行"，于是每刷新一帧
+    就多留下几行废弃进度，长时间下载直接刷屏。这里按真实终端处理：光标还在
+    窗口中间的旧行上时就只下移到下一行，不再凭空追加。
+    """
+    state.overwrite = False
+    if state.cursor < len(state.lines) - 1:
+        state.cursor += 1
+        state.mutated = True
+    else:
+        _newline(state)
+
+
 def _insert(state: ProgressState, token: str) -> None:
     """写入一段可见字符或 SGR 颜色码；超长行按 FOLD_COLS 折成多块。"""
     if state.overwrite:
@@ -191,9 +208,9 @@ def progress_ops(text: str, state: ProgressState) -> list[tuple[str, int, str]]:
             while j < n and text[j] == "\r":
                 j += 1
             if j < n and text[j] == "\n":
-                # \r\r\n / \r\n：pty 的一次换行，只造一个新行。
+                # \r\r\n / \r\n：pty 的一次换行，按终端语义下移一行。
                 state.redraw_line = False
-                _newline(state)
+                _move_down(state)
                 i = j + 1
             else:
                 # 真正的回车：先记下「下一帧覆盖本行」，不立刻清空。
@@ -210,7 +227,7 @@ def progress_ops(text: str, state: ProgressState) -> list[tuple[str, int, str]]:
                 # 速率 / 百分比被推到一条条废弃行里，末行只剩进度条横条。
                 state.redraw_line = False
             else:
-                _newline(state)
+                _move_down(state)
             i += 1
             changed = True
             continue
