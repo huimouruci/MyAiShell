@@ -458,7 +458,7 @@ class SessionPage(QWidget):
         self.btn_run = QPushButton("执行")
         self.btn_run.setProperty("accent", True)
         self.btn_run.setFixedWidth(72)
-        self.btn_run.clicked.connect(self._run_from_input)
+        self.btn_run.clicked.connect(self._on_run_button)
 
         # 批量执行：主区域点一下发给「所有已打开的会话」，右侧箭头可改成只发同组
         self.batch_source = None      # 由主窗口注入：返回所有会话页
@@ -1714,9 +1714,40 @@ class SessionPage(QWidget):
         )
         return ans != QMessageBox.StandardButton.Yes
 
-    def _run_from_input(self) -> None:
-        # 命令执行期间「执行」变成「停止」：点它就是中断，不再往下执行新命令。
+    def _on_run_button(self) -> None:
+        """「执行 / 停止」按钮：命令执行中永远是中断，不受输入框残留文字影响。"""
         if getattr(self, "_cmd_running", False) and not self._interactive_mode:
+            self._interrupt_command()
+            return
+        self._run_from_input()
+
+    def _send_line_to_running(self, text: str) -> None:
+        """把输入框的一行回答送进正在执行的前台程序（如 conda 的 Proceed ([y]/n)?）。
+
+        真实 SSH 终端里，命令跑着时敲 y 回车是回答程序提示，不是中断；这里对齐该语义。
+        中断仍由「停止」按钮、Ctrl+C 或空回车触发。
+        """
+        sess = self.session
+        fn = getattr(sess, "send_to_running", None) if sess else None
+        if callable(fn):
+            try:
+                if bool(fn(text)):
+                    return
+            except Exception as exc:  # noqa: BLE001
+                self.append_line("发送失败：" + str(exc), DANGER)
+                return
+        # 不支持向运行中命令送输入的会话（旧会话 / 测试桩）：保持原来的中断行为
+        self._interrupt_command()
+
+    def _run_from_input(self) -> None:
+        # 命令执行期间：输入框有内容时把它作为回答送进前台程序，而不是中断；
+        # 空回车 / Ctrl+C / 点「停止」才中断当前命令。
+        if getattr(self, "_cmd_running", False) and not self._interactive_mode:
+            raw = self.cmd_input.text()
+            if raw.strip():
+                self.cmd_input.clear()
+                self._send_line_to_running(raw)
+                return
             self._interrupt_command()
             return
         text = self.cmd_input.text().strip()
@@ -1910,10 +1941,15 @@ class SessionPage(QWidget):
             return
         if running:
             self.btn_run.setText("停止")
-            self.btn_run.setToolTip("命令正在执行。点击或按 Ctrl+C 中断（等同发送 Ctrl+C 给远端）。")
+            self.btn_run.setToolTip(
+                "命令正在执行。在输入框输入回答（如 y）后回车可继续程序提示；"
+                "点击此按钮、Ctrl+C 或空回车中断。")
+            self.cmd_input.setPlaceholderText(
+                "程序等待输入时可直接回答（如 y），回车发送；点「停止」或 Ctrl+C 中断")
         else:
             self.btn_run.setText("执行")
             self.btn_run.setToolTip("执行输入框里的命令，回车也可以")
+            self.cmd_input.setPlaceholderText(CMD_PLACEHOLDER)
 
     def _interrupt_command(self) -> None:
         """中断当前普通命令（停止按钮 / Ctrl+C 共用）。"""

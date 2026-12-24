@@ -733,6 +733,8 @@ class SSHSession:
         self._inter_natural_exit = False
         self._inter_cmd = ""                        # 当前交互命令，用来决定「结束交互」发什么退出键
         self._interrupt_evt = threading.Event()     # 用户请求中断当前正在执行的命令
+        self._active_marker = ""                    # 当前普通命令的结束标记命令（供回答提示后补发）
+        self._marker_eaten = False                  # 结束标记是否被前台程序当成确认回答吃掉了
         self.interrupt_grace = 3.0                  # 中断后最多再等结束标记几秒，之后强制收尾放锁
         self.finish_wait = 10.0                     # 发了标记后等它回来的秒数
         self.cwd = "~"
@@ -1048,6 +1050,27 @@ class SSHSession:
                 return False
         return True
 
+    def send_to_running(self, line: str) -> bool:
+        """把用户的一行回答送进**正在执行**的前台程序（conda 的 ``Proceed ([y]/n)?`` 等）。
+
+        不能走 ``_send``：那条路径是给 shell 排新命令的，而此刻 pty 的 stdin 被前台
+        程序占着。``_run_plain`` 紧随命令发出的结束标记常被这类确认提示当成回答读走
+        （界面上表现为 ``Invalid choice: echo "NS_END_..."``），导致命令结束后 shell
+        再也回不出标记。因此回答后再补发一次结束标记，让 ``_collect`` 能正常收尾。
+        """
+        with self._send_lock:
+            if not self.chan or self.chan.closed:
+                return False
+            try:
+                self.chan.send(str(line) + "\r")
+                marker_cmd = self._active_marker
+                if marker_cmd and self._marker_eaten:
+                    self.chan.send(marker_cmd + "\n")
+                    self._marker_eaten = False
+                return True
+            except Exception:
+                return False
+
     # ------------------------------------------------------------------ 执行
     def run(self, cmd: str, timeout: float | None = 60.0, on_chunk=None, recover: bool = True,
             idle_timeout: float | None = None) -> tuple[int, str, str]:
@@ -1124,41 +1147,48 @@ class SSHSession:
             self._drop_stale_prompt(self._drain(0.08))
             token = uuid.uuid4().hex[:10]
             marker = f"NS_END_{token}:"
+            marker_cmd = _marker_echo(marker)
+            self._active_marker = marker_cmd
+            self._marker_eaten = False
             body = cmd.rstrip("\r\n")
             pre = ""
             try:
-                if body:
-                    self._send(body + "\n")
-                # 退出子 shell（sudo -i / su 之后）：必须等它真的退出再发标记，
-                # 否则标记写进了即将消失的 shell，父 shell 永远看不到 → 卡到超时。
-                if _SHELL_EXIT_RE.match(body.strip()):
-                    pre = self._wait_shell_exit()
-                self._send(_marker_echo(marker) + "\n")
-            except Exception as exc:
-                raise SSHError(f"发送命令失败：{exc}") from exc
+                try:
+                    if body:
+                        self._send(body + "\n")
+                    # 退出子 shell（sudo -i / su 之后）：必须等它真的退出再发标记，
+                    # 否则标记写进了即将消失的 shell，父 shell 永远看不到 → 卡到超时。
+                    if _SHELL_EXIT_RE.match(body.strip()):
+                        pre = self._wait_shell_exit()
+                    self._send(marker_cmd + "\n")
+                except Exception as exc:
+                    raise SSHError(f"发送命令失败：{exc}") from exc
 
-            output, code, cwd, timed_out = self._collect(
-                marker, timeout, on_chunk, pre, 0, idle_timeout)
-            interrupted = self._interrupt_evt.is_set()
-            self._interrupt_evt.clear()
-            if timed_out:
-                fixed = self._recover() if recover else False
-                if interrupted:
-                    output += "\n[已按用户要求中断命令]"
-                elif idle_timeout is not None:
-                    secs = f"{idle_timeout:g}"       # 0.6 秒显示为 0.6，180 秒显示为 180
-                    output += f"\n[执行中断：连续 {secs} 秒无输出，判定命令已卡住]"
-                else:
-                    secs = f"{timeout:g}" if isinstance(timeout, (int, float)) else "?" 
-                    output += f"\n[执行超时：超过 {secs} 秒未返回]"
-                output += "，会话已自动复位，可以继续输入" if fixed else "，会话无响应，请点右上「重新连接」"
-            self.cwd = cwd
-            note = self._switch_note(prev_acct)
-            if note:
-                output += "\n" + note
-                if on_chunk is not None:
-                    on_chunk("\n" + note)
-            return code, output.replace("\r\n", "\n"), cwd
+                output, code, cwd, timed_out = self._collect(
+                    marker, timeout, on_chunk, pre, 0, idle_timeout)
+                interrupted = self._interrupt_evt.is_set()
+                self._interrupt_evt.clear()
+                if timed_out:
+                    fixed = self._recover() if recover else False
+                    if interrupted:
+                        output += "\n[已按用户要求中断命令]"
+                    elif idle_timeout is not None:
+                        secs = f"{idle_timeout:g}"       # 0.6 秒显示为 0.6，180 秒显示为 180
+                        output += f"\n[执行中断：连续 {secs} 秒无输出，判定命令已卡住]"
+                    else:
+                        secs = f"{timeout:g}" if isinstance(timeout, (int, float)) else "?" 
+                        output += f"\n[执行超时：超过 {secs} 秒未返回]"
+                    output += "，会话已自动复位，可以继续输入" if fixed else "，会话无响应，请点右上「重新连接」"
+                self.cwd = cwd
+                note = self._switch_note(prev_acct)
+                if note:
+                    output += "\n" + note
+                    if on_chunk is not None:
+                        on_chunk("\n" + note)
+                return code, output.replace("\r\n", "\n"), cwd
+            finally:
+                self._active_marker = ""
+                self._marker_eaten = False
 
     def _switch_note(self, before: str | None = None) -> str:
         """当前用户和上一次记录不同时给一句说明（离开提权 shell 也算）。"""
@@ -1706,6 +1736,19 @@ class SSHSession:
                 continue
             last_data = time.time()            # 收到任何字节即续命（含 \r 进度刷新）
             buf += chunk
+            # 前台程序（如 conda create / rm -i / python input()）可能把紧跟命令
+            # 发出的结束标记当成对确认提示的回答读走，回显成
+            # `Proceed ([y]/n)? Invalid choice: echo "NS_END_..."`。
+            # 标记一旦被吃掉，程序退出后 shell 就再也不会回显它，必须记下来，
+            # 等用户通过 send_to_running 回答后补发一次结束标记。
+            if not self._marker_eaten and marker in chunk:
+                result_re = _marker_result_re(marker)
+                for line in chunk.splitlines():
+                    if (marker in line
+                            and not line.lstrip().startswith("echo ")
+                            and not result_re.search(line)):
+                        self._marker_eaten = True
+                        break
             if on_chunk is not None:
                 # 按「整行边界」把数据交给 UI：ll 这类列目录输出只有在完整行上才能正确识别
                 # 文件名，半行切片会被 colorize_plain 把最后一个字段（时间列）误判成文件名而错色
@@ -1723,10 +1766,11 @@ class SSHSession:
                 if safe > emitted:
                     segment = buf[emitted:safe]
                     emitted = safe
-                    # 结束标记（echo 命令回显 + 结果行）不该泄漏到终端，过滤掉再显示
-                    segment = self._strip_marker_lines(segment, marker)
-                    if segment:
-                        on_chunk(segment)
+                    if on_chunk is not None:
+                        # 结束标记（echo 命令回显 + 结果行）不该泄漏到终端，过滤掉再显示
+                        shown = self._strip_marker_lines(segment, marker)
+                        if shown:
+                            on_chunk(shown)
             # 长下载（hf download / docker pull）会持续吐进度帧，累计输出轻松超过
             # 50MB。已交给 UI 的前缀没有再保留的必要，定期裁掉，避免 buf 无限增长
             # 把内存拖爆、进而让主线程卡死。尾部必须保留：结束标记行不回显但仍在
