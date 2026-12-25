@@ -183,6 +183,13 @@ def main() -> int:
         pass
 
     app = QApplication(sys.argv)
+    # 唯一一次系统根证书加载放在主线程完成：Python 3.13 的 build_opener 会重新
+    # 枚举 Windows 证书库，在后台 AI 线程重复调用曾导致 OpenSSL C 层 Aborted 闪退。
+    try:
+        from . import net
+        net.warmup()
+    except Exception:
+        pass
     # 首次 SSH 连接的主机密钥确认框必须在主线程弹出
     try:
         from .hostkey_ui import install as install_hostkey_prompt

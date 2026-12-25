@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+import ssl
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -96,9 +98,59 @@ def _clone(req: urllib.request.Request) -> urllib.request.Request:
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 
 
+# ------------------------------------------------------------------ SSL / opener 复用
+# Python 3.13 的 urllib.request.build_opener() 每次都会构造一个默认 HTTPSHandler，
+# 而 HTTPSHandler.__init__ 在 context=None 时立即调用
+#   http.client._create_https_context -> ssl.create_default_context -> load_default_certs
+# 重新枚举 Windows 系统根证书库（CryptoAPI）。AI 多轮对话在后台线程里反复建 opener，
+# 冻结包曾在第 N 次加载证书时于 OpenSSL C 层直接 Aborted 闪退（faulthandler 栈见
+# dist/log/crash.log：ssl.load_default_certs）。证书库只需加载一次且应在主线程完成，
+# 因此全局共享一个 SSLContext 与按代理区分的 opener，绝不让 worker 线程重复加载。
+
+_SSL_LOCK = threading.RLock()
+_SSL_CONTEXT: ssl.SSLContext | None = None
+_OPENER_CACHE: dict[str, urllib.request.OpenerDirector] = {}
+_OPENER_MAX = 8
+
+
+def _shared_ssl_context() -> ssl.SSLContext:
+    """全局唯一的 HTTPS 上下文（锁保护，整个进程只加载一次系统证书）。"""
+    global _SSL_CONTEXT
+    if _SSL_CONTEXT is None:
+        with _SSL_LOCK:
+            if _SSL_CONTEXT is None:
+                _SSL_CONTEXT = ssl.create_default_context()
+    return _SSL_CONTEXT
+
+
+def warmup() -> None:
+    """在主线程提前完成唯一一次系统证书加载，避免后台线程首次/重复加载。"""
+    try:
+        _shared_ssl_context()
+    except Exception:
+        # 不阻断启动：真正发 HTTPS 请求时仍会给用户可读的网络错误。
+        pass
+
+
+def _opener(proxy: str | None) -> urllib.request.OpenerDirector:
+    key = proxy or ""
+    with _SSL_LOCK:
+        opener = _OPENER_CACHE.get(key)
+        if opener is None:
+            ctx = _shared_ssl_context()
+            if len(_OPENER_CACHE) >= _OPENER_MAX:
+                _OPENER_CACHE.clear()
+            handler = urllib.request.ProxyHandler({} if proxy is None else {"http": proxy, "https": proxy})
+            # 传入自定义 HTTPSHandler(context=...) 会让 build_opener 跳过默认 HTTPSHandler，
+            # 从而彻底消除每次 build_opener 时的 load_default_certs 调用。
+            opener = urllib.request.build_opener(
+                handler, urllib.request.HTTPSHandler(context=ctx))
+            _OPENER_CACHE[key] = opener
+        return opener
+
+
 def _open(req: urllib.request.Request, timeout: float, proxy: str | None) -> bytes:
-    handler = urllib.request.ProxyHandler({} if proxy is None else {"http": proxy, "https": proxy})
-    opener = urllib.request.build_opener(handler)
+    opener = _opener(proxy)
     with opener.open(_clone(req), timeout=timeout) as resp:
         declared = resp.headers.get("Content-Length") or ""
         try:
