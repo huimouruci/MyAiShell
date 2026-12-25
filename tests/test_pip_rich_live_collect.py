@@ -7,6 +7,8 @@ import threading
 import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Git Bash 里 TERM=dumb 会让 rich 关闭 \r\x1b[2K 控制码，导致生成不了真实 pip 帧
+os.environ["TERM"] = "xterm"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402

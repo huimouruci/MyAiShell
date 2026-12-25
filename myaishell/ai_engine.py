@@ -580,6 +580,53 @@ def _shell_skeleton(text: str) -> str:
     return _outside_quotes(text).replace("||", "  ")
 
 
+def _substitution_bodies(text: str) -> list[str]:
+    """抽出 `$(...)` 与反引号里的命令文本，交给高危判定递归检查。
+
+    只读探查大量使用 `$(ps ...)` / `$(echo ...)` 做字符串拼接，不能因为出现
+    命令替换就一律弹确认；但 `echo $(rm -rf /)` 这类隐藏在替换体里的危险
+    命令必须照常拦住。支持嵌套与引号内的替换。
+    """
+    bodies: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        if text.startswith("$(", i):
+            depth, j, quote = 1, i + 2, ""
+            while j < n and depth:
+                ch = text[j]
+                if quote:
+                    if ch == "\\" and j + 1 < n:
+                        j += 2
+                        continue
+                    if ch == quote:
+                        quote = ""
+                elif ch in "\"'":
+                    quote = ch
+                elif ch == "$" and text.startswith("$(", j + 1):
+                    depth += 1
+                    j += 2
+                    continue
+                elif ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            bodies.append(text[i + 2:j])
+            i = j + 1
+            continue
+        if text[i] == "`":
+            j = text.find("`", i + 1)
+            if j < 0:
+                break
+            bodies.append(text[i + 1:j])
+            i = j + 1
+            continue
+        i += 1
+    return bodies
+
+
 def _hard_denied_target(text: str) -> bool:
     """只有真往系统关键路径写（重定向/cp/tee/sed -i 等）才算高危。"""
     skeleton = _outside_quotes(text)
@@ -653,7 +700,12 @@ def _hard_denied(text: str, depth: int = 0) -> bool:
         return True
     if _hard_denied_tokenized(text) or _hard_denied_target(text):
         return True
-    return _hard_denied_script(text, depth)
+    if _hard_denied_script(text, depth):
+        return True
+    for body in _substitution_bodies(text):
+        if _hard_denied(body, depth + 1):
+            return True
+    return False
 
 
 def hard_denied(cmd: str) -> str:
@@ -787,6 +839,11 @@ def is_dangerous(cmd: str) -> bool:
             return True
         if re.search(r":\(\)\{[^}]*:\|:&[^}]*\};?:", compact):
             return True
+
+    # 命令替换里的文本同样要过一遍高危判定，避免 `echo $(rm -rf /)` 绕过词法通道
+    for body in _substitution_bodies(text):
+        if is_dangerous(body):
+            return True
     return False
 
 
@@ -883,8 +940,10 @@ AUTO_APPROVE_SAFE = {
 }
 # 自动放行的额外硬约束：这些特征不会被高风险判定完全覆盖，勾选后也要确认。
 # 说明：>/dev/null、2>/dev/null 只是丢弃输出，不写文件，不属于危险重定向。
+# 命令替换 $(...) / 反引号不再一律拦截：is_dangerous / hard_denied 已递归检查
+# 替换体内部，只读脚本（nvidia-smi | while ... $(ps ...) | sed 's/,$//'）不该弹框。
 _AUTO_DENY_RE = re.compile(
-    r"\$\(|`|>\s*/(?:etc|boot|usr|bin|sbin|lib)(?:/|\s|$)"
+    r">\s*/(?:etc|boot|usr|bin|sbin|lib)(?:/|\s|$)"
     r"|>>\s*/(?:dev|etc|boot|usr|bin|sbin|lib)(?:/|\s|$)"
     r"|--force\b|-[rR][fF]\b|chmod\s+[^\n]*777|\brm\b"
     r"|/(?:etc|usr|bin|sbin|boot|proc|sys|root)(?:/|\s|$)"
@@ -896,9 +955,11 @@ _AUTO_DENY_RE = re.compile(
 def auto_approve_safe(cmd: str) -> bool:
     """勾选「非高危命令全部允许执行」时，判断这条命令可否免确认。
 
-    条件：未被判为高危、未命中硬拦截、无命令替换/危险重定向。
+    条件：未被判为高危、未命中硬拦截、无危险重定向/危险路径。
     只读命令本来就免确认，这里主要决定「修改类但非高危」的命令是否还要弹框。
     """
+    if is_read_only(cmd):
+        return True
     if is_dangerous(cmd) or hard_denied(cmd):
         return False
     if _AUTO_DENY_RE.search(cmd):
@@ -915,6 +976,12 @@ def classify(cmd: str) -> tuple[bool, str]:
     for seg in _split_segments(cmd):
         words = _first_words(seg)
         if words and words[0].rsplit("/", 1)[-1] in WRITE_KEYWORDS:
+            base = words[0].rsplit("/", 1)[-1]
+            # sed 不带 -i/--in-place 只把结果写到标准输出，不是修改操作
+            if base == "sed" and not any(
+                    w in ("-i", "--in-place") or (w.startswith("-i") and len(w) > 2)
+                    for w in words[1:]):
+                continue
             return True, f"涉及修改类操作：{words[0]}"
     return True, "存在写入/重定向等副作用"
 
