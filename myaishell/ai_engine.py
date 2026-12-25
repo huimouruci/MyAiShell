@@ -962,7 +962,9 @@ def auto_approve_safe(cmd: str) -> bool:
         return True
     if is_dangerous(cmd) or hard_denied(cmd):
         return False
-    if _AUTO_DENY_RE.search(cmd):
+    # 只看 shell 骨架：printf '%s\n' '#!/bin/bash' ... > /home/x/foo.sh 里
+    # 引号内的 shebang 是要写入脚本文本，不是真的写 /bin/ 系统路径。
+    if _AUTO_DENY_RE.search(_shell_skeleton(cmd)):
         return False
     return True
 

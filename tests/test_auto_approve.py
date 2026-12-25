@@ -142,6 +142,63 @@ class TestAutoApprove(unittest.TestCase):
         self.assertEqual(called, [], "只读命令不应阻断同批非高危命令自动放行")
         self.assertEqual(len(session.run_calls), 2)
 
+    def test_shebang_in_quoted_script_text_auto_approved(self):
+        # 用户截图：printf 写入的脚本文本含 '#!/bin/bash'，不该被当成写 /bin/ 系统路径
+        script = "nvidia-smi --format=csv,noheader 2>/dev/null | while read -r pid; do ps -p \"$pid\"; done"
+        cmds = [
+            "printf '%s\\n' '#!/bin/bash' '" + script + "' > /home/xuexinkeji/gpu_info.sh",
+            "chmod +x /home/xuexinkeji/gpu_info.sh",
+            "bash /home/xuexinkeji/gpu_info.sh",
+        ]
+        w, session, _ = self._make()
+        w._auto_approve = True
+        called = []
+        w._ask_approval = lambda cs, reason: (called.append(cs) or True)
+        status, _ = w._run_batch(cmds)
+        self.assertEqual(called, [], "写脚本含引号内 shebang 的整批命令勾选后不应弹框")
+        self.assertEqual(session.run_calls, cmds)
+        self.assertEqual(status, "ok")
+
+    def test_unquoted_system_path_still_blocked(self):
+        from myaishell.ai_engine import auto_approve_safe
+        for cmd in ("mkdir -p /etc/evil", "chmod u+s /usr/bin/find", "cp a /etc/cron.d/x"):
+            self.assertFalse(auto_approve_safe(cmd), cmd)
+
+    def test_auto_approve_checkbox_persists_on_reject(self):
+        # 勾上「非高危自动执行」后点了「拒绝」一条高危命令，勾选状态也不能丢
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QDialog
+
+        import myaishell.dialogs as dlg_mod
+        import myaishell.ui_session as us
+
+        class _Chk:
+            def isChecked(self):
+                return True
+
+        class _FakeDlg:
+            chk_auto = _Chk()
+
+            def __init__(self, *a, **kw):
+                pass
+
+            def exec(self):
+                return QDialog.DialogCode.Rejected
+
+        agent = SimpleNamespace(set_auto_approve=lambda v: setattr(agent, "val", v), val=False)
+        page = SimpleNamespace(
+            store=SimpleNamespace(ai={}), _current_goal="goal",
+            _auto_approve_non_dangerous=False, _agent=agent,
+            _pending_commands=[], _pending_reason="",
+            append_line=lambda *a, **kw: None,
+            _finish_approval=lambda *a, **kw: None,
+        )
+        with patch.object(dlg_mod, "ApprovalDialog", _FakeDlg):
+            us.SessionPage._on_need_approval(page, ["rm -rf /"], "高危")
+        self.assertTrue(page._auto_approve_non_dangerous)
+        self.assertTrue(agent.val)
+
 
 if __name__ == "__main__":
     unittest.main()

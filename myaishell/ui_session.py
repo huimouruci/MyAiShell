@@ -2794,12 +2794,13 @@ class SessionPage(QWidget):
                                  ai=self.store.ai, goal=self._current_goal,
                                  auto_approve_checked=self._auto_approve_non_dangerous)
             approved = dlg.exec() == QDialog.DialogCode.Accepted
+            # 勾选状态无论点「允许」还是「拒绝」都按会话保存并回显：用户勾上后
+            # 拒绝某条高危命令，不代表取消「非高危自动执行」；取消勾选恢复逐条确认。
+            chk = getattr(dlg, "chk_auto", None)
+            self._auto_approve_non_dangerous = bool(chk is not None and chk.isChecked())
+            if self._agent is not None:
+                self._agent.set_auto_approve(self._auto_approve_non_dangerous)
             if approved:
-                # 勾选状态按会话保存并回显；用户可以再次弹框时取消勾选恢复逐条确认。
-                chk = getattr(dlg, "chk_auto", None)
-                self._auto_approve_non_dangerous = bool(chk is not None and chk.isChecked())
-                if self._agent is not None:
-                    self._agent.set_auto_approve(self._auto_approve_non_dangerous)
                 edited = [str(c) for c in (getattr(dlg, "commands", None) or cmds)]
         except Exception as exc:  # 对话框异常一律按拒绝处理，绝不让代理线程悬空
             self.append_line(f"确认框异常，已按拒绝处理：{exc}", DANGER)
