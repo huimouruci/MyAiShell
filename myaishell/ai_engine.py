@@ -1019,20 +1019,36 @@ _NL_LEADS = (
 )
 
 
+def _has_unquoted_cjk(text: str) -> bool:
+    """shell 骨架里是否出现中文 / 全角标点（自然语言特征）。
+
+    引号内的中文是命令参数（如 ``grep "为什么" a.log``），不算描述句；
+    但 ``/home/x/a.sh为什么没有显示8130端口`` 这类粘在命令/路径后面的中文
+    在 shell 里根本不是合法命令，必须交给 AI 而不是原样执行。
+    """
+    skeleton = _outside_quotes(text)
+    return any(
+        "\u3400" <= ch <= "\u9fff" or "\uff00" <= ch <= "\uffef"
+        or ch in "，。？！；：、"
+        for ch in skeleton
+    )
+
+
 def looks_like_command(text: str) -> bool:
     """判断一段输入是否是一条「可直接执行的 shell 命令」。
 
     用于自然语言输入框：命中时原样执行（走手动命令链路），不交给大模型改写；
     未命中仍走 AI 代理。判定规则（保守，避免误把描述句当命令执行）：
 
-    1. 取第一个 shell 段的首 token（已剥掉 sudo/env/变量赋值等前缀）；
-    2. 首 token 是已知命令、点命令（``.`` / ``source``）或路径形式（含 ``/``、
+    1. 引号外出现中文 / 全角标点 → 一定是描述句，不是命令；
+    2. 取第一个 shell 段的首 token（已剥掉 sudo/env/变量赋值等前缀）；
+    3. 首 token 是已知命令、点命令（``.`` / ``source``）或路径形式（含 ``/``、
        以 ``./`` ``../`` ``~`` 开头）→ 是命令；
-    3. 首 token 是英文单词但紧跟 shell 语法（管道/重定向/``&&``/``;``/赋值）→ 是命令；
-    4. 其余（含中文描述、疑问、纯英文句子）→ 不是命令。
+    4. 首 token 是英文单词但紧跟 shell 语法（管道/重定向/``&&``/``;``/赋值）→ 是命令；
+    5. 其余（含中文描述、疑问、纯英文句子）→ 不是命令。
     """
     raw = (text or "").strip()
-    if not raw:
+    if not raw or _has_unquoted_cjk(raw):
         return False
     tokens = _tokens_normalized(raw)
     if not tokens:

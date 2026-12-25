@@ -98,9 +98,13 @@ app.processEvents()
 
 # ---------- 1) looks_like_command 判定 ----------
 for cmd in ("df -h", "ls -l /tmp", "ps -ef | grep python", "sudo systemctl status nginx",
-            "docker ps", "vim runs.sh", "./deploy.sh", "uv pip install vllm"):
+            "docker ps", "vim runs.sh", "./deploy.sh", "uv pip install vllm",
+            'grep "为什么" /var/log/a.log'):
     check(f"识别为命令: {cmd}", looks_like_command(cmd))
-for nl in ("帮我看看磁盘", "查看 /var/log 下最大的文件", "安装mysql", "how to check disk"):
+for nl in ("帮我看看磁盘", "查看 /var/log 下最大的文件", "安装mysql", "how to check disk",
+           "/home/xuexinkeji/gpu_info.sh为什么没有显示8130端口的进程",
+           "/home/xuexinkeji/gpu_info.sh 为什么没有显示8130端口的进程",
+           "df -h为什么磁盘满了", "ps -ef | grep 8130为什么没有进程"):
     check(f"识别为自然语言: {nl}", not looks_like_command(nl))
 
 # ---------- 2) 命令直通：原样执行、不调用大模型 ----------
@@ -131,6 +135,23 @@ check("自然语言创建大模型客户端", created["n"] == 1, str(created["n"
 check("自然语言触发大模型", holder["client"].calls >= 1, str(holder["client"].calls))
 check("自然语言未直接把整句当命令执行",
       "帮我看看磁盘空间" not in page2.session.executed, str(page2.session.executed))
+
+# ---------- 4) 路径 + 中文说明句不得走命令直通 ----------
+page3 = DemoPage({"id": "t3", "name": "测试3", "host": "1.2.3.4", "port": 22,
+                  "username": "root", "password": "x", "remember": True}, store)
+page3.session = StubSession()
+page3.connected = True
+page3.apply_ai_state()
+app.processEvents()
+created["n"] = 0
+sentence = "/home/xuexinkeji/gpu_info.sh为什么没有显示8130端口的进程"
+page3.nl_input.setText(sentence)
+page3._send_natural()
+app.processEvents()
+check("路径+中文说明句交给 AI", created["n"] == 1 and holder["client"].calls >= 1,
+      f"created={created['n']} calls={holder['client'].calls}")
+check("路径+中文说明句未原样执行", sentence not in page3.session.executed,
+      str(page3.session.executed))
 
 print()
 if FAILS:
